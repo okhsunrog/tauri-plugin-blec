@@ -235,6 +235,21 @@ class BleClient(private val context: Context, private val plugin: BlecPlugin) {
      * A Peripheral that is still around is reused: a fresh one would not know
      * about an open BluetoothGatt and leak it.
      */
+    /**
+     * `getRemoteDevice` takes the address to be public. A random static
+     * address (the two top bits set, as an ESP32 or nRF peripheral without a
+     * public MAC uses) then never connects (GATT status 147): ask for it as a
+     * random LE address where the API exists.
+     */
+    private fun remoteDevice(adapter: BluetoothAdapter, address: String): BluetoothDevice {
+        val first = address.substringBefore(':').toIntOrNull(16)
+            ?: throw IllegalArgumentException(address)
+        if (first and 0xC0 == 0xC0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return adapter.getRemoteLeDevice(address, BluetoothDevice.ADDRESS_TYPE_RANDOM)
+        }
+        return adapter.getRemoteDevice(address)
+    }
+
     @SuppressLint("MissingPermission")
     fun retrievePeripheral(invoke: Invoke){
         val args = ConnectParams.from(invoke.args)
@@ -247,7 +262,7 @@ class BleClient(private val context: Context, private val plugin: BlecPlugin) {
             return
         }
         val remote = try {
-            adapter.getRemoteDevice(args.address)
+            remoteDevice(adapter, args.address)
         } catch (e: IllegalArgumentException) {
             invoke.reject("retrieve_peripheral: '${args.address}' is not a bluetooth address")
             return
